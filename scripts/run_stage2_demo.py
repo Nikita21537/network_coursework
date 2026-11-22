@@ -10,6 +10,7 @@ import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
+from statistics import mean, median
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -20,7 +21,6 @@ from p2pnode.node.node import Node
 from p2pnode.protocol.constants import PROTOCOL_VERSION
 from p2pnode.routing.contact import xor_distance
 from p2pnode.routing.lookup import lookup_node
-
 
 OUT_ROOT = ROOT / "state" / "stage2"
 
@@ -48,7 +48,7 @@ def make_config(
         listen_port=port,
         bootstrap_peers=tuple(bootstrap),
         node_id_bits=256,
-        k_bucket_size=3,
+        k_bucket_size=3,      # упрощенный уровень по ТЗ
         alpha=3,
         connect_timeout_ms=2000,
         read_timeout_ms=3000,
@@ -85,7 +85,8 @@ def run_scheme(scheme: str) -> dict:
     out_dir = OUT_ROOT / scheme
     clean_dir(out_dir)
 
-    n = 5
+    # ТЗ §6: для упрощенного уровня N = 12-15
+    n = 12
     ports = [free_port() for _ in range(n)]
     nodes: list[Node] = []
     bootstrap: list[list[str]] = [[] for _ in range(n)]
@@ -122,7 +123,7 @@ def run_scheme(scheme: str) -> dict:
                 node.stop()
             raise RuntimeError(f"bootstrap failed for {scheme}-n{i}")
 
-    time.sleep(2.0)  # сходимость
+    time.sleep(3.0)  # сходимость (чуть больше для 12 узлов)
 
     # Выгрузка routing.
     for i, node in enumerate(nodes):
@@ -136,7 +137,8 @@ def run_scheme(scheme: str) -> dict:
     print(f"  routing sizes: {sizes}")
     if max(sizes) >= n - 1:
         print(
-            f"  WARNING: some node knows all {n-1} peers — DHT is degenerate"
+            f"  WARNING: some node knows all {n-1} peers — DHT is degenerate "
+            f"(this is expected for small N={n}; increase N to avoid)"
         )
 
     # Поиск 10+ пар (инициатор, цель), где цель НЕ в routing инициатора.
@@ -153,7 +155,8 @@ def run_scheme(scheme: str) -> dict:
             f"  WARNING: only {len(pairs)} pairs; network is too small "
             f"or DHT is degenerate"
         )
-    pairs = pairs[:10]
+    # Берем не более 30 пар (ТЗ §6: контрольный набор >= 30 поисков)
+    pairs = pairs[:30]
 
     # Lookup.
     results = []
@@ -183,13 +186,27 @@ def run_scheme(scheme: str) -> dict:
             f"found={res.success} rpc={res.rpc_count} iters={res.iterations}"
         )
 
-    # CSV с результатами lookup.
+    # CSV с результатами lookup — безопасная запись (даже если пусто)
     csv_path = out_dir / f"lookups_{scheme}.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(results[0].keys()))
-        writer.writeheader()
-        writer.writerows(results)
+        if results:
+            writer = csv.DictWriter(f, fieldnames=list(results[0].keys()))
+            writer.writeheader()
+            writer.writerows(results)
+        else:
+            f.write("no_lookups\n")
     print(f"  wrote {csv_path}")
+
+    # Статистика по lookup (ТЗ §15.3)
+    if results:
+        durations = [r["duration_ms"] for r in results]
+        rpcs = [r["rpc_count"] for r in results]
+        print(
+            f"  LOOKUP STATS: n={len(results)} "
+            f"duration_ms(min={min(durations)}, max={max(durations)}, "
+            f"median={median(durations):.1f}, mean={mean(durations):.1f}), "
+            f"rpc(min={min(rpcs)}, max={max(rpcs)}, mean={mean(rpcs):.1f})"
+        )
 
     # Остановка bootstrap (seed n0).
     print(f"  stopping seed {scheme}-n0 (bootstrap)")
@@ -261,10 +278,12 @@ def main() -> int:
         # Хотя бы 10 lookups
         if len(s["lookups"]) < 10:
             print(f"  WARNING [{scheme}]: only {len(s['lookups'])} lookups")
+            all_ok = False
         # Успешных lookup >= 80%
         found = sum(1 for l in s["lookups"] if l["target_found"])
-        if found < 0.8 * len(s["lookups"]):
-            print(f"  WARNING [{scheme}]: only {found} lookups succeeded")
+        total = len(s["lookups"])
+        if total > 0 and found < 0.8 * total:
+            print(f"  WARNING [{scheme}]: only {found}/{total} lookups succeeded")
             all_ok = False
         # Post-bootstrap lookup работает
         if not s["post_bootstrap_lookup_found"]:
