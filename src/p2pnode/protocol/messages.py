@@ -8,7 +8,7 @@ from ..identity.node_id import compute_node_id
 @dataclass(frozen=True)
 class Contact:
     node_id: bytes               # 32 байта
-    identity_algorithm: str      # "ed25519" на этапах 2+
+    identity_algorithm: str      # "ed25519"
     identity_public_key: bytes   # 32 сырых байта Ed25519
     host: str
     port: int
@@ -26,7 +26,6 @@ class Contact:
             raise ValueError("port out of range")
         if not self.host:
             raise ValueError("host must be non-empty")
-
 
         derived = compute_node_id(self.identity_public_key)
         if derived != self.node_id:
@@ -67,6 +66,51 @@ class FindNodeResponse:
     def __post_init__(self) -> None:
         if len(self.target_node_id) != 32:
             raise ValueError("target_node_id must be 32 bytes")
+
+
+@dataclass(frozen=True)
+class StoreRequest:
+    sender: Contact
+    key: bytes
+    record: dict
+
+    def __post_init__(self) -> None:
+        if len(self.key) != 32:
+            raise ValueError("key must be 32 bytes")
+
+
+@dataclass(frozen=True)
+class StoreResponse:
+    responder: Contact
+    key: bytes
+    stored: bool
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        if len(self.key) != 32:
+            raise ValueError("key must be 32 bytes")
+
+
+@dataclass(frozen=True)
+class FindValueRequest:
+    sender: Contact
+    key: bytes
+
+    def __post_init__(self) -> None:
+        if len(self.key) != 32:
+            raise ValueError("key must be 32 bytes")
+
+
+@dataclass(frozen=True)
+class FindValueResponse:
+    responder: Contact
+    key: bytes
+    record: dict | None
+    contacts: tuple[Contact, ...] = field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        if len(self.key) != 32:
+            raise ValueError("key must be 32 bytes")
 
 
 @dataclass(frozen=True)

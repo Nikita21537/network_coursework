@@ -7,16 +7,24 @@ from .constants import (
     MSG_ERROR,
     MSG_FIND_NODE_REQUEST,
     MSG_FIND_NODE_RESPONSE,
+    MSG_FIND_VALUE_REQUEST,
+    MSG_FIND_VALUE_RESPONSE,
     MSG_PING,
     MSG_PONG,
+    MSG_STORE_REQUEST,
+    MSG_STORE_RESPONSE,
 )
 from .messages import (
     Contact,
     ErrorMessage,
     FindNodeRequest,
     FindNodeResponse,
+    FindValueRequest,
+    FindValueResponse,
     Ping,
     Pong,
+    StoreRequest,
+    StoreResponse,
 )
 
 MAX_STRING_LEN = 4096
@@ -109,6 +117,19 @@ def _decode_contacts(data: Any) -> tuple[Contact, ...]:
     return tuple(_decode_contact(item) for item in data)
 
 
+def _encode_record_dict(record: dict) -> dict:
+    # record уже приходит как dict из NodeRecord.to_dict()
+    if not isinstance(record, dict):
+        raise PayloadError("record must be a dict")
+    return record
+
+
+def _decode_record_dict(data: Any) -> dict:
+    if not isinstance(data, dict):
+        raise PayloadError("record must be an object")
+    return data
+
+
 def encode_payload(message: object) -> bytes:
     if isinstance(message, Ping):
         body = {
@@ -130,6 +151,31 @@ def encode_payload(message: object) -> bytes:
         body = {
             "responder": _encode_contact(message.responder),
             "target_node_id": message.target_node_id.hex(),
+            "contacts": [_encode_contact(c) for c in message.contacts],
+        }
+    elif isinstance(message, StoreRequest):
+        body = {
+            "sender": _encode_contact(message.sender),
+            "key": message.key.hex(),
+            "record": _encode_record_dict(message.record),
+        }
+    elif isinstance(message, StoreResponse):
+        body = {
+            "responder": _encode_contact(message.responder),
+            "key": message.key.hex(),
+            "stored": message.stored,
+            "reason": message.reason,
+        }
+    elif isinstance(message, FindValueRequest):
+        body = {
+            "sender": _encode_contact(message.sender),
+            "key": message.key.hex(),
+        }
+    elif isinstance(message, FindValueResponse):
+        body = {
+            "responder": _encode_contact(message.responder),
+            "key": message.key.hex(),
+            "record": message.record,
             "contacts": [_encode_contact(c) for c in message.contacts],
         }
     elif isinstance(message, ErrorMessage):
@@ -182,6 +228,48 @@ def decode_payload(msg_type: int, payload: bytes) -> object:
         contacts = _decode_contacts(_get(d, "contacts", list))
         return FindNodeResponse(
             responder=responder, target_node_id=target, contacts=contacts
+        )
+
+    if msg_type == MSG_STORE_REQUEST:
+        sender = _decode_contact(_get(d, "sender", dict))
+        key = _decode_hex(
+            _check_string(_get(d, "key", str), "key"), "key", 32
+        )
+        rec = _decode_record_dict(_get(d, "record", dict))
+        return StoreRequest(sender=sender, key=key, record=rec)
+
+    if msg_type == MSG_STORE_RESPONSE:
+        responder = _decode_contact(_get(d, "responder", dict))
+        key = _decode_hex(
+            _check_string(_get(d, "key", str), "key"), "key", 32
+        )
+        stored = _get(d, "stored", bool)
+        reason = d.get("reason", "")
+        if not isinstance(reason, str):
+            raise PayloadError("field reason must be str")
+        reason = _check_string(reason, "reason")
+        return StoreResponse(
+            responder=responder, key=key, stored=stored, reason=reason
+        )
+
+    if msg_type == MSG_FIND_VALUE_REQUEST:
+        sender = _decode_contact(_get(d, "sender", dict))
+        key = _decode_hex(
+            _check_string(_get(d, "key", str), "key"), "key", 32
+        )
+        return FindValueRequest(sender=sender, key=key)
+
+    if msg_type == MSG_FIND_VALUE_RESPONSE:
+        responder = _decode_contact(_get(d, "responder", dict))
+        key = _decode_hex(
+            _check_string(_get(d, "key", str), "key"), "key", 32
+        )
+        record = d.get("record")
+        if record is not None and not isinstance(record, dict):
+            raise PayloadError("record must be an object or null")
+        contacts = _decode_contacts(_get(d, "contacts", list))
+        return FindValueResponse(
+            responder=responder, key=key, record=record, contacts=contacts
         )
 
     if msg_type == MSG_ERROR:
