@@ -113,11 +113,9 @@ MIT. См. `LICENSE`.
 - Linux / macOS / Windows.
 
 ## Установка
-
-
 pip install -e .
-Что добавляет этап 2
-Ed25519-идентичность.
+##  Что добавляет этап 2
+# Ed25519-идентичность.
 При первом запуске — генерация Ed25519-пары.
 
 Приватный ключ: NODE_STATE_DIR/identity.priv (PEM PKCS#8, 0600).
@@ -126,30 +124,30 @@ Ed25519-идентичность.
 
 NodeID = SHA-256(b"ed25519:" + pubkey) — устойчив при перезапуске.
 
-Contact с публичным ключом.
-Проверка compute_node_id(pubkey) == node_id — подмена ключа или NodeID
+## Contact с публичным ключом.
+# Проверка compute_node_id(pubkey) == node_id — подмена ключа или NodeID
 отклоняется (ValueError при создании, PayloadError при декодировании).
 
-k-bucket с LRU.
+# k-bucket с LRU.
 При полном bucket — PING к LRU:
 
 LRU жив → перемещается в конец, новый контакт не добавляется;
 
 LRU мёртв → удаляется, новый добавляется в конец.
 
-RoutingTable.
+# RoutingTable.
 256 фиксированных bucket по индексу старшего установленного бита
 local_node_id XOR node_id.
 
-PING/PONG обслуживают bucket.
+# PING/PONG обслуживают bucket.
 При получении PING и при успешном PONG контакт добавляется/обновляется
 в routing с callback ping_lru.
 
-FIND_NODE.
+# FIND_NODE.
 Возвращает до K_BUCKET_SIZE ближайших к target_node_id из routing,
 отсортированных по XOR, без дубликатов, без собственного NodeID.
 
-Итеративный lookup.
+# Итеративный lookup.
 ALPHA = 3, параллельные запросы через ThreadPoolExecutor,
 корректное условие остановки:
 
@@ -157,7 +155,7 @@ ALPHA = 3, параллельные запросы через ThreadPoolExecutor
 
 некого больше спросить.
 
-Bootstrap.
+# Bootstrap.
 Node.join(bootstrap_peers):
 
 ping_raw(host, port) до первого успеха;
@@ -166,13 +164,14 @@ ping_raw(host, port) до первого успеха;
 
 self-lookup (lookup_node(self_node_id)).
 
-Конфигурация
-Параметры, которые появились/уточнились на этапе 2:
-
-Параметр	Значение	Назначение
-K_BUCKET_SIZE	3 (basic) / 4 (advanced)	Ёмкость каждого bucket
-ALPHA	3	Параллелизм lookup
-BOOTSTRAP_PEERS	host:port,host:port,...	Адреса для join
+# Конфигурация
+Параметры, которые появились на этапе 2:
+~~~
+Параметр/	Значение/	Назначение
+K_BUCKET_SIZE	3 (basic) / 4 (advanced)/Ёмкость каждого bucket
+ALPHA/	3	/ Параллелизм  lookup
+BOOTSTRAP_PEERS /	host:port,host:port,... /	Адреса для join
+~~~
 Остальные параметры — те же, что на этапе 1.
 
 # Запуск узла с bootstrap
@@ -180,7 +179,7 @@ BOOTSTRAP_PEERS	host:port,host:port,...	Адреса для join
 python -m p2pnode --config configs/node-02.env
 
 где в configs/node-02.env:
-
+~~~
 env
 NODE_STATE_DIR=./state/node-02
 LISTEN_HOST=127.0.0.1
@@ -188,17 +187,19 @@ LISTEN_PORT=9102
 BOOTSTRAP_PEERS=127.0.0.1:9101
 K_BUCKET_SIZE=3
 ALPHA=3
+~~~
 В логе после старта:
 
-
+~~~
 bootstrap: PING 127.0.0.1:9101
 bootstrap: joined via 127.0.0.1:9101 node=xxxxxxxx
 bootstrap result: success=True attempts=1 bootstrap_node=xxxxxxxx routing_size=1
 bootstrap self-lookup: success=True contacts=N rpc=M iters=K duration_ms=X
 Если bootstrap-узел недоступен — узел продолжает работать как seed
 (ошибка логируется, но процесс не падает).
+~~~
 
-Демонстрации
+## Демонстрации
 scripts/run_bootstrap_demo.py — 5 subprocess-узлов
 Проверяет, что bootstrap идёт через реальный TCP:
 
@@ -209,7 +210,7 @@ ring — каждый новый через предшественника.
 
 rm -rf state/seed state/star-n* state/ring-n*
 python scripts/run_bootstrap_demo.py
-Ожидаемо: в логах не-seed узлов bootstrap result: success=True.
+# Ожидаемо: в логах не-seed узлов bootstrap result: success=True.
 
 scripts/run_stage2_demo.py — 12 in-process узлов, 10+ lookup
 Полный сценарий раздела 25 ТЗ:
@@ -233,9 +234,10 @@ rm -rf state/stage2
 python scripts/run_stage2_demo.py
 Ожидаемо: === STAGE 2 DEMO PASSED ===.
 
-Артефакты в state/stage2/:
+## Артефакты в state/stage2/:
 
-###
+
+~~~
 state/stage2/
 ├── summary.json
 ├── star/
@@ -244,7 +246,7 @@ state/stage2/
 └── ring/
     ├── routing_ring-n0.json ... routing_ring-n11.json
     └── lookups_ring.csv
-###
+~~~
 routing_<scheme>_n<i>.json — snapshot таблицы маршрутизации узла
 (bucket'ы с контактами).
 
@@ -259,8 +261,8 @@ python -m unittest discover -s tests -v
 # Результат
 80 unit/integration тестов, все OK.
 
-Структура модулей этапа 2
-text
+# Структура модулей этапа 2
+~~~
 src/p2pnode/
 ├── identity/
 │   ├── __init__.py
@@ -280,11 +282,11 @@ src/p2pnode/
 │   └── codec.py            # сериализация ключа и проверка node_id
 └── rpc/
     └── handlers.py         # PingHandler, FindNodeHandler
-
+~~~
 ## Этап 3: DHT-записи, подписи, TTL, репликация
 
 ### Что реализовано
-
+~~~
 - `NodeRecord` — подписанная Ed25519 адресная запись с canonical encoding.
 - `DHTStore` — локальное потокобезопасное хранилище с персистентностью в
   `state/<node>/dht_store.json` и `expire_sweep`.
@@ -296,7 +298,7 @@ src/p2pnode/
 - `StoreHandler` / `FindValueHandler` — серверная сторона.
 - Фоновые циклы `_republish_loop` (≤ TTL/2) и `_store_sweep_loop`.
 - Негативные тесты: подмена подписи, истёкший TTL, откат `sequence_number`.
-
+~~~
 ### Быстрый запуск
 
 
