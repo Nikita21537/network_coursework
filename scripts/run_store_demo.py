@@ -41,7 +41,9 @@ def clean(p: Path) -> None:
     p.mkdir(parents=True, exist_ok=True)
 
 
-def make_config(port: int, state: Path, bootstrap: list[str]) -> Config:
+def make_config(
+    port: int, state: Path, bootstrap: list[str]
+) -> Config:
     return Config(
         node_state_dir=state,
         listen_host="127.0.0.1",
@@ -58,10 +60,14 @@ def make_config(port: int, state: Path, bootstrap: list[str]) -> Config:
         log_level="INFO",
         record_ttl_ms=180_000,
         republish_interval_s=60.0,
+        # FIX: этап 3 не требует TLS
+        tls_enabled=False,
     )
 
 
-def start(name: str, port: int, state: Path, bootstrap: list[str]) -> Node:
+def start(
+    name: str, port: int, state: Path, bootstrap: list[str]
+) -> Node:
     state.mkdir(parents=True, exist_ok=True)
     node = Node(make_config(port, state, bootstrap))
     node.start()
@@ -72,7 +78,7 @@ def run() -> int:
     clean(OUT)
     setup_logging("INFO", OUT / "logs")
 
-    n = 6
+    n = 12
     ports = [free_port() for _ in range(n)]
     nodes: list[Node] = []
     for i in range(n):
@@ -92,10 +98,13 @@ def run() -> int:
     key = node_record_key(owner.identity.node_id)
     res = put_record(owner, key, record, replication=3)
     print(
-        f"[1] STORE key={key.hex()[:8]} acked={res.acked_count}/{res.required} "
+        f"[1] STORE key={key.hex()[:8]} "
+        f"acked={res.acked_count}/{res.required} "
         f"success={res.success} duration={res.duration_ms}ms"
     )
-    assert res.success, "STORE должен подтвердиться минимум двумя репликами"
+    assert res.success, (
+        "STORE должен подтвердиться минимум двумя репликами"
+    )
 
     # --- 2. FIND_VALUE ---
     readers = [nd for nd in nodes if nd is not owner]
@@ -105,14 +114,19 @@ def run() -> int:
         print(
             f"[2] FIND_VALUE {reader.identity.short_id} -> "
             f"found={vres.success} rpc={vres.rpc_count} "
-            f"iters={vres.iterations} duration={vres.duration_ms}ms"
+            f"iters={vres.iterations} "
+            f"duration={vres.duration_ms}ms"
         )
-        if vres.success and vres.record.node_id == owner.identity.node_id:
+        if (
+            vres.success
+            and vres.record.node_id == owner.identity.node_id
+        ):
             read_ok += 1
-        # Если нашли на первых трёх — дальше не идём, чтобы не тратить время
         if read_ok >= 3:
             break
-    assert read_ok >= 1, "FIND_VALUE должен найти запись через DHT"
+    assert read_ok >= 1, (
+        "FIND_VALUE должен найти запись через DHT"
+    )
 
     # --- 3. Негативные тесты ---
     neg: list[dict] = []
@@ -130,7 +144,9 @@ def run() -> int:
         validate_record(bad, owner.verify_record_signature)
         neg.append({"test": "bad_signature", "passed": False})
     except RecordValidationError as e:
-        neg.append({"test": "bad_signature", "passed": True, "err": str(e)})
+        neg.append(
+            {"test": "bad_signature", "passed": True, "err": str(e)}
+        )
 
     now = int(time.time() * 1000)
     body = NodeRecord(
@@ -155,7 +171,9 @@ def run() -> int:
         validate_record(expired, owner.verify_record_signature)
         neg.append({"test": "expired", "passed": False})
     except RecordValidationError as e:
-        neg.append({"test": "expired", "passed": True, "err": str(e)})
+        neg.append(
+            {"test": "expired", "passed": True, "err": str(e)}
+        )
 
     replayed = NodeRecord(
         node_id=record.node_id,
@@ -175,13 +193,19 @@ def run() -> int:
         expires_at=replayed.expires_at,
         signature=owner.identity.sign(replayed.canonical_body()),
     )
-    rollback_rejected = not owner.store.put(key, replayed_signed)
-    neg.append({"test": "rollback", "passed": rollback_rejected})
+    rollback_rejected = not owner.store.put(
+        key, replayed_signed
+    )
+    neg.append(
+        {"test": "rollback", "passed": rollback_rejected}
+    )
 
     for item in neg:
         status = "OK" if item["passed"] else "FAIL"
         print(f"[3] negative {item['test']}: {status}")
-    assert all(item["passed"] for item in neg), "негативные тесты записи"
+    assert all(item["passed"] for item in neg), (
+        "негативные тесты записи"
+    )
 
     # --- 4. Отказ хранителя ---
     holder = None
@@ -200,19 +224,22 @@ def run() -> int:
     time.sleep(0.5)
 
     third = next(
-        nd for nd in nodes
-        if nd is not owner and nd is not holder and not nd._stop_event.is_set()
+        nd
+        for nd in nodes
+        if nd is not owner
+        and nd is not holder
+        and not nd._stop_event.is_set()
     )
-    # Очищаем кэш у third, чтобы он искал через DHT, а не из локальной копии
-    if key in third.store.keys():
-        third.store._records.pop(key, None)  # форсируем поиск через сеть
+    third.store.delete(key)
 
     vres2 = find_value(third, key)
     print(
-        f"[4] FIND_VALUE after holder failure: found={vres2.success} "
-        f"rpc={vres2.rpc_count}"
+        f"[4] FIND_VALUE after holder failure: "
+        f"found={vres2.success} rpc={vres2.rpc_count}"
     )
-    assert vres2.success, "FIND_VALUE должен работать после отказа хранителя"
+    assert vres2.success, (
+        "FIND_VALUE должен работать после отказа хранителя"
+    )
 
     # --- 5. Lookup-метрики ---
     pairs = []
@@ -228,37 +255,53 @@ def run() -> int:
     lookups: list[dict] = []
     for a, b in pairs:
         lr = lookup_node(a, b.identity.node_id)
-        lookups.append({
-            "initiator": a.identity.short_id,
-            "target": b.identity.short_id,
-            "target_in_initiator_before": False,
-            "found": lr.success,
-            "rpc": lr.rpc_count,
-            "iters": lr.iterations,
-            "timeouts": len(lr.timeouts),
-            "duration_ms": lr.duration_ms,
-        })
+        lookups.append(
+            {
+                "initiator": a.identity.short_id,
+                "target": b.identity.short_id,
+                "target_in_initiator_before": False,
+                "found": lr.success,
+                "rpc": lr.rpc_count,
+                "iters": lr.iterations,
+                "timeouts": len(lr.timeouts),
+                "duration_ms": lr.duration_ms,
+                # FIX: журнал по итерациям
+                "asked_per_iteration": "|".join(
+                    ",".join(nid.hex()[:8] for nid in iter_ids)
+                    for iter_ids in lr.asked_per_iteration
+                ),
+            }
+        )
     print(
         f"[5] lookups={len(lookups)} "
         f"success={sum(1 for x in lookups if x['found'])}"
     )
 
     (OUT / "store_result.json").write_text(
-        json.dumps({
-            "key": key.hex(),
-            "acked_count": res.acked_count,
-            "required": res.required,
-            "stored_at": [c.node_id.hex() for c in res.stored_at],
-            "duration_ms": res.duration_ms,
-        }, indent=2),
+        json.dumps(
+            {
+                "key": key.hex(),
+                "acked_count": res.acked_count,
+                "required": res.required,
+                "stored_at": [
+                    c.node_id.hex() for c in res.stored_at
+                ],
+                "duration_ms": res.duration_ms,
+            },
+            indent=2,
+        ),
         encoding="utf-8",
     )
     (OUT / "negative_tests.json").write_text(
         json.dumps(neg, indent=2), encoding="utf-8"
     )
     if lookups:
-        with (OUT / "lookups.csv").open("w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(lookups[0].keys()))
+        with (OUT / "lookups.csv").open(
+            "w", newline=""
+        ) as f:
+            w = csv.DictWriter(
+                f, fieldnames=list(lookups[0].keys())
+            )
             w.writeheader()
             w.writerows(lookups)
 

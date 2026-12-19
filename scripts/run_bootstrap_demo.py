@@ -25,14 +25,18 @@ def wait_for_port(port: int, timeout: float = 5.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+            with socket.create_connection(
+                ("127.0.0.1", port), timeout=0.2
+            ):
                 return True
         except OSError:
             time.sleep(0.05)
     return False
 
 
-def start_node(name: str, port: int, bootstrap: list[str]) -> subprocess.Popen:
+def start_node(
+    name: str, port: int, bootstrap: list[str]
+) -> subprocess.Popen:
     state = STATE_ROOT / name
     state.mkdir(parents=True, exist_ok=True)
     cfg = STATE_ROOT / f"{name}.env"
@@ -50,6 +54,9 @@ def start_node(name: str, port: int, bootstrap: list[str]) -> subprocess.Popen:
                 "PING_TIMEOUT_MS=3000",
                 "MAX_FRAME_PAYLOAD=65536",
                 "LOG_LEVEL=INFO",
+                # FIX: этап 2 не требует TLS;
+                # убирает ложный TLS-warning от health-check
+                "TLS_ENABLED=false",
                 "",
             ]
         ),
@@ -62,12 +69,21 @@ def start_node(name: str, port: int, bootstrap: list[str]) -> subprocess.Popen:
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     proc = subprocess.Popen(
-        [sys.executable, "-m", "p2pnode", "--config", str(cfg)],
+        [
+            sys.executable,
+            "-m",
+            "p2pnode",
+            "--config",
+            str(cfg),
+        ],
         cwd=ROOT,
         env=env,
         **kwargs,
     )
-    print(f"[demo] {name} pid={proc.pid} port={port} bootstrap={bootstrap}")
+    print(
+        f"[demo] {name} pid={proc.pid} port={port} "
+        f"bootstrap={bootstrap}"
+    )
     return proc
 
 
@@ -95,13 +111,11 @@ def run_scheme(scheme: str) -> int:
     procs: list[subprocess.Popen] = []
 
     try:
-        # 1. Запуск seed без bootstrap.
         procs.append(start_node("seed", ports[0], []))
         if not wait_for_port(ports[0]):
             print("ERROR: seed did not start")
             return 1
 
-        # 2. Запуск остальных.
         for i in range(1, 5):
             name = f"{scheme}-{names[i]}"
             if scheme == "star":
@@ -116,26 +130,37 @@ def run_scheme(scheme: str) -> int:
                 return 1
 
         print(f"[demo] all 5 nodes started ({scheme})")
-        time.sleep(2.0)  # даём время на self-lookup
+        time.sleep(2.0)
 
-        # Проверим, что все логи содержат успешный bootstrap.
         for i, port in enumerate(ports):
-            state_dir = STATE_ROOT / (f"seed" if i == 0 else f"{scheme}-{names[i]}")
+            state_dir = STATE_ROOT / (
+                "seed" if i == 0 else f"{scheme}-{names[i]}"
+            )
             log_file = state_dir / "logs" / "node.log"
             if not log_file.exists():
                 print(f"[demo] WARN: log missing for node {i}")
                 continue
             text = log_file.read_text(encoding="utf-8")
             if i == 0:
-                # seed без bootstrap: не должно быть "bootstrap result"
                 if "bootstrap result" in text:
-                    print(f"[demo] WARN: seed has bootstrap result?")
+                    print(
+                        f"[demo] WARN: seed has bootstrap result?"
+                    )
             else:
                 if "bootstrap result: success=True" not in text:
-                    print(f"[demo] ERROR: node {i} bootstrap failed")
+                    print(
+                        f"[demo] ERROR: node {i} bootstrap failed"
+                    )
                     return 1
-                if "bootstrap self-lookup: success=" not in text:
-                    print(f"[demo] WARN: node {i} self-lookup missing")
+                if (
+                    "bootstrap self-lookup: success=True"
+                    not in text
+                ):
+                    print(
+                        f"[demo] ERROR: node {i} self-lookup "
+                        f"failed or missing"
+                    )
+                    return 1
 
         print(f"[demo] {scheme}: bootstrap logs look good")
         return 0

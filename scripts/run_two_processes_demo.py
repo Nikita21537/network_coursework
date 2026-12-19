@@ -61,6 +61,7 @@ def write_config(path: Path, state_dir: Path, port: int) -> None:
                 "PING_TIMEOUT_MS=5000",
                 "MAX_FRAME_PAYLOAD=65536",
                 "LOG_LEVEL=INFO",
+                "TLS_ENABLED=false",
                 "",
             ]
         ),
@@ -74,13 +75,10 @@ def start_node(name: str, state_dir: Path, port: int) -> subprocess.Popen:
 
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
-    # Если пакет не установлен через pip install -e ., добавляем src в PYTHONPATH
     env["PYTHONPATH"] = str(ROOT / "src")
 
     kwargs = {}
     if os.name == "nt":
-        # Создаём отдельную группу процессов,
-        # чтобы можно было слать CTRL_BREAK_EVENT
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
 
     proc = subprocess.Popen(
@@ -109,7 +107,6 @@ def ping_pong_and_100_frames(port_a: int, port_b: int) -> None:
     from p2pnode.protocol.messages import Contact, Ping
     from p2pnode.transport.framing import Frame, FrameDecoder, NeedMoreData
 
-
     with tempfile.TemporaryDirectory() as ident_tmp:
         dummy_ident = Identity.load_or_create(_Path(ident_tmp))
         sender = Contact(
@@ -120,6 +117,8 @@ def ping_pong_and_100_frames(port_a: int, port_b: int) -> None:
             port=1,
         )
 
+    session_id = secrets.token_bytes(16)  # <-- один на всё соединение
+
     s = socket.create_connection(("127.0.0.1", port_b), timeout=3.0)
     s.settimeout(5.0)
     dec = FrameDecoder(PROTOCOL_VERSION, 65536, set(ALLOWED_TYPES))
@@ -128,8 +127,15 @@ def ping_pong_and_100_frames(port_a: int, port_b: int) -> None:
         for i in range(100):
             rid = secrets.token_bytes(16)
             sent.add(rid)
-            msg = Ping(sender=sender, timestamp_ms=i)
-            frame = Frame(PROTOCOL_VERSION, MSG_PING, 0, rid, encode_payload(msg))
+            msg = Ping(
+                sender=sender,
+                timestamp_ms=i,
+                session_id=session_id,
+                message_id=secrets.token_bytes(16),
+            )
+            frame = Frame(
+                PROTOCOL_VERSION, MSG_PING, 0, rid, encode_payload(msg)
+            )
             s.sendall(frame.encode())
         print(f"[demo] sent {len(sent)} PING frames to port {port_b}")
 
@@ -180,7 +186,6 @@ def main() -> int:
 
         print("[demo] sending shutdown signal to both nodes...")
         if os.name == "nt":
-
             proc1.send_signal(signal.CTRL_BREAK_EVENT)
             proc2.send_signal(signal.CTRL_BREAK_EVENT)
         else:
@@ -195,11 +200,9 @@ def main() -> int:
         assert code1 == 0, f"node-01 exited with {code1}"
         assert code2 == 0, f"node-02 exited with {code2}"
 
-
         assert wait_for_port_free(p1), f"port {p1} still busy after stop"
         assert wait_for_port_free(p2), f"port {p2} still busy after stop"
         print("[demo] ports released; clean shutdown confirmed")
-
 
         for name, d in (("node-01", d1), ("node-02", d2)):
             log_file = d / "logs" / "node.log"
