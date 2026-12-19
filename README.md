@@ -68,6 +68,7 @@
 
 ## 4. Архитектура
 ~~
+
 User Interface
 main.py
 |
