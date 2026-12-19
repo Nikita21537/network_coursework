@@ -34,6 +34,8 @@ class ValueResult:
     iterations: int
     timeouts: tuple[bytes, ...]
     duration_ms: int
+    # FIX: журнал по итерациям (ТЗ §10.2)
+    asked_per_iteration: tuple[tuple[bytes, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,16 +49,19 @@ class StoreResult:
 
 
 def find_value(
-        node: "Node",
-        key: bytes,
-        alpha: int = DEFAULT_ALPHA,
+    node: "Node",
+    key: bytes,
+    alpha: int | None = None,
 ) -> ValueResult:
     if len(key) != 32:
         raise ValueError("key must be 32 bytes")
+    if alpha is None:
+        alpha = getattr(node.config, "alpha", DEFAULT_ALPHA)
+    if alpha <= 0:
+        raise ValueError("alpha must be > 0")
 
     started = time.monotonic()
 
-    # 1. Проверяем локально
     local = node.store.get(key)
     if local is not None:
         log.info("find_value: local hit key=%s", key.hex()[:8])
@@ -69,9 +74,9 @@ def find_value(
             iterations=0,
             timeouts=(),
             duration_ms=int((time.monotonic() - started) * 1000),
+            asked_per_iteration=(),
         )
 
-    # 2. Итеративный поиск
     k = node.config.k_bucket_size
     initial = node.routing.find_closest(key, limit=k)
     shortlist: dict[bytes, Contact] = {c.node_id: c for c in initial}
@@ -80,6 +85,8 @@ def find_value(
     rpc_count = 0
     iterations = 0
     found: NodeRecord | None = None
+    # FIX: журнал по итерациям
+    asked_per_iteration: list[tuple[bytes, ...]] = []
 
     target_int = int.from_bytes(key, "big")
 
@@ -94,21 +101,31 @@ def find_value(
         k_closest = sorted_candidates[:k]
 
         if k_closest and all(c.node_id in asked for c in k_closest):
-            log.info("find_value %s: stop, all closest asked", key.hex()[:8])
+            log.info(
+                "find_value %s: stop, all closest asked", key.hex()[:8]
+            )
             break
 
         to_ask = [
-                     c for c in sorted_candidates if c.node_id not in asked
-                 ][:alpha]
+            c for c in sorted_candidates if c.node_id not in asked
+        ][:alpha]
 
         if not to_ask:
-            log.info("find_value %s: stop, no unasked candidates", key.hex()[:8])
+            log.info(
+                "find_value %s: stop, no unasked candidates", key.hex()[:8]
+            )
             break
 
         iterations += 1
+        # FIX: фиксируем итерацию
+        asked_per_iteration.append(
+            tuple(c.node_id for c in to_ask)
+        )
         log.info(
             "find_value %s iter=%d asking %d",
-            key.hex()[:8], iterations, len(to_ask)
+            key.hex()[:8],
+            iterations,
+            len(to_ask),
         )
 
         with ThreadPoolExecutor(max_workers=len(to_ask)) as pool:
@@ -125,32 +142,47 @@ def find_value(
                 except Exception as exc:
                     log.warning(
                         "find_value rpc to %s failed: %s",
-                        c.node_id.hex()[:8], exc
+                        c.node_id.hex()[:8],
+                        exc,
                     )
                     timeouts.append(c.node_id)
                     continue
 
                 assert isinstance(resp, FindValueResponse)
-                shortlist.setdefault(resp.responder.node_id, resp.responder)
+                # FIX: проверяем, что responder — это тот,
+                # кого мы спрашивали
+                if resp.responder.node_id != c.node_id:
+                    log.warning(
+                        "find_value: responder mismatch: "
+                        "expected %s, got %s",
+                        c.node_id.hex()[:8],
+                        resp.responder.node_id.hex()[:8],
+                    )
+                    timeouts.append(c.node_id)
+                    continue
 
-                # Если узел вернул запись
+                shortlist.setdefault(
+                    resp.responder.node_id, resp.responder
+                )
+
                 if resp.record is not None:
                     try:
                         rec = NodeRecord.from_dict(resp.record)
                         validate_record(rec, node.verify_record_signature)
                         log.info(
                             "find_value %s: FOUND record from %s",
-                            key.hex()[:8], resp.responder.node_id.hex()[:8]
+                            key.hex()[:8],
+                            resp.responder.node_id.hex()[:8],
                         )
                         found = rec
-                        break  # выходим из цикла as_completed
+                        break
                     except (ValueError, RecordValidationError) as exc:
                         log.warning(
                             "find_value: invalid record from %s: %s",
-                            resp.responder.node_id.hex()[:8], exc
+                            resp.responder.node_id.hex()[:8],
+                            exc,
                         )
 
-                # Если узел вернул контакты
                 for nc in resp.contacts:
                     if nc.node_id == node.identity.node_id:
                         continue
@@ -159,7 +191,6 @@ def find_value(
     duration_ms = int((time.monotonic() - started) * 1000)
 
     if found is not None:
-        # Кэшируем локально (это нормально)
         node.store.put(key, found)
 
     return ValueResult(
@@ -171,14 +202,15 @@ def find_value(
         iterations=iterations,
         timeouts=tuple(timeouts),
         duration_ms=duration_ms,
+        asked_per_iteration=tuple(asked_per_iteration),
     )
 
 
 def put_record(
-        node: "Node",
-        key: bytes,
-        record: NodeRecord,
-        replication: int = DEFAULT_R,
+    node: "Node",
+    key: bytes,
+    record: NodeRecord,
+    replication: int = DEFAULT_R,
 ) -> StoreResult:
     if len(key) != 32:
         raise ValueError("key must be 32 bytes")
@@ -202,9 +234,9 @@ def put_record(
         stored_at.append(local_contact)
         acked += 1
 
-    remote = [c for c in candidates if c.node_id != node.identity.node_id][
-             : replication
-             ]
+    remote = [
+        c for c in candidates if c.node_id != node.identity.node_id
+    ][:replication]
 
     with ThreadPoolExecutor(max_workers=max(1, len(remote))) as pool:
         futures = {
@@ -221,11 +253,20 @@ def put_record(
                 )
                 continue
             assert isinstance(resp, StoreResponse)
+            # FIX: проверяем, что responder — ожидаемый
+            if resp.responder.node_id != c.node_id:
+                log.warning(
+                    "STORE responder mismatch: expected %s, got %s",
+                    c.node_id.hex()[:8],
+                    resp.responder.node_id.hex()[:8],
+                )
+                continue
             if resp.stored:
                 stored_at.append(c)
                 acked += 1
 
-    required = max(2, replication - 1)
+    # FIX: при replication=1 required=1, при R>=2 required=max(2,R-1)
+    required = min(replication, max(2, replication - 1))
     return StoreResult(
         key=key,
         stored_at=tuple(stored_at),

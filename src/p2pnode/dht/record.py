@@ -7,8 +7,6 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class NodeRecord:
-
-
     node_id: bytes
     identity_public_key: bytes
     addresses: tuple[str, ...]
@@ -49,15 +47,25 @@ class NodeRecord:
 
     @classmethod
     def from_dict(cls, d: dict) -> "NodeRecord":
-        return cls(
-            node_id=bytes.fromhex(d["node_id"]),
-            identity_public_key=bytes.fromhex(d["identity_public_key"]),
-            addresses=tuple(d["addresses"]),
-            sequence_number=int(d["sequence_number"]),
-            issued_at=int(d["issued_at"]),
-            expires_at=int(d["expires_at"]),
-            signature=bytes.fromhex(d["signature"]),
-        )
+        # FIX: KeyError/TypeError/ValueError → ValueError
+        try:
+            return cls(
+                node_id=bytes.fromhex(d["node_id"]),
+                identity_public_key=bytes.fromhex(
+                    d["identity_public_key"]
+                ),
+                addresses=tuple(
+                    str(a) for a in d["addresses"]
+                ),
+                sequence_number=int(d["sequence_number"]),
+                issued_at=int(d["issued_at"]),
+                expires_at=int(d["expires_at"]),
+                signature=bytes.fromhex(d["signature"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"invalid NodeRecord dict: {exc}"
+            ) from exc
 
     def is_expired(self, now_ms: int | None = None) -> bool:
         now = now_ms if now_ms is not None else int(time.time() * 1000)

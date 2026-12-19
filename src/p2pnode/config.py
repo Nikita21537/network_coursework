@@ -21,11 +21,11 @@ class Config:
     protocol_version: int
     log_level: str
 
-    # --- этап 3: DHT-записи ---
     record_ttl_ms: int = 180_000
     republish_interval_s: float = 60.0
     store_refresh_s: float = 30.0
     replication_factor: int = 3
+    tls_enabled: bool = True
 
     def __post_init__(self) -> None:
         if self.node_id_bits != 256:
@@ -37,25 +37,14 @@ class Config:
         if self.max_frame_payload <= 0:
             raise ValueError("max_frame_payload must be > 0")
         if not (120_000 <= self.record_ttl_ms <= 300_000):
-            raise ValueError(
-                "record_ttl_ms must be in [120000, 300000] per ТЗ §10.3"
-            )
+            raise ValueError("record_ttl_ms must be in [120000, 300000]")
         if self.republish_interval_s > self.record_ttl_ms / 2000.0:
             raise ValueError("republish_interval_s must be <= TTL/2")
         if self.replication_factor < 1:
             raise ValueError("replication_factor must be >= 1")
 
-    # ------------------------------------------------------------------
-    # Загрузка
-    # ------------------------------------------------------------------
-
     @staticmethod
     def load(config_path: Path | str) -> "Config":
-        """Загрузить конфиг из файла KEY=VALUE (как в *.env).
-
-        Значения из файла имеют приоритет над os.environ: они явно
-        заданы для конкретного узла.
-        """
         path = Path(config_path)
         file_vars: dict[str, str] = {}
         if path.exists():
@@ -86,6 +75,11 @@ class Config:
                 raise RuntimeError(f"required config var {name} is not set")
             return v
 
+        def as_bool(s: str | None, default: bool) -> bool:
+            if s is None:
+                return default
+            return s.strip().lower() in ("1", "true", "yes", "on")
+
         bootstrap_raw = (get("BOOTSTRAP_PEERS", "") or "").strip()
         bootstrap = tuple(
             p.strip() for p in bootstrap_raw.split(",") if p.strip()
@@ -109,4 +103,5 @@ class Config:
             republish_interval_s=float(get("REPUBLISH_INTERVAL_S", "60")),
             store_refresh_s=float(get("STORE_REFRESH_S", "30")),
             replication_factor=int(get("REPLICATION_FACTOR", "3")),
+            tls_enabled=as_bool(get("TLS_ENABLED"), True),
         )

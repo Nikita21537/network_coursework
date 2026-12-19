@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import logging
 import socket
+import ssl
 import threading
 from typing import Callable
 
@@ -22,6 +23,7 @@ class TCPServer:
         allowed_types: set[int],
         on_connection: Callable[[Connection], None],
         read_timeout_ms: int,
+        ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -30,6 +32,7 @@ class TCPServer:
         self._allowed_types = allowed_types
         self._on_connection = on_connection
         self._read_timeout = read_timeout_ms / 1000.0
+        self._ssl_context = ssl_context
 
         self._sock: socket.socket | None = None
         self._accept_thread: threading.Thread | None = None
@@ -113,15 +116,40 @@ class TCPServer:
         assert self._sock is not None
         while not self._stop.is_set():
             try:
-                client, peer = self._sock.accept()
+                client_sock, peer = self._sock.accept()
             except socket.timeout:
                 continue
             except OSError:
                 return
 
-            client.settimeout(self._read_timeout)
+            # TLS handshake, если контекст задан
+            if self._ssl_context is not None:
+                try:
+                    client_sock = self._ssl_context.wrap_socket(
+                        client_sock, server_side=True
+                    )
+                except ssl.SSLError as exc:
+                    log.warning(
+                        "TLS handshake failed from %s:%d: %s", *peer, exc
+                    )
+                    try:
+                        client_sock.close()
+                    except OSError:
+                        pass
+                    continue
+                except OSError as exc:
+                    log.warning(
+                        "TLS socket error from %s:%d: %s", *peer, exc
+                    )
+                    try:
+                        client_sock.close()
+                    except OSError:
+                        pass
+                    continue
+
+            client_sock.settimeout(self._read_timeout)
             conn = Connection(
-                sock=client,
+                sock=client_sock,
                 peer=peer,
                 decoder=FrameDecoder(
                     protocol_version=self._version,

@@ -5,21 +5,16 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
 
-
 _PRIVATE_KEY_FILE = "identity.priv"
 _PUBLIC_KEY_FILE = "identity.pub"
-
 _CANONICAL_PREFIX = b"ed25519:"
-
 IDENTITY_ALGORITHM = "ed25519"
-
 _RAW_PUBLIC_KEY_BYTES = 32
 
 
@@ -32,27 +27,22 @@ def canonical_encode_public_key(public_key: bytes) -> bytes:
 
 
 def compute_node_id(public_key: bytes) -> bytes:
-
     return hashlib.sha256(canonical_encode_public_key(public_key)).digest()
 
 
 def node_record_key(node_id: bytes) -> bytes:
-
     if len(node_id) != 32:
         raise ValueError("node_id must be 32 bytes")
     return hashlib.sha256(b"node:" + node_id).digest()
 
 
 def alias_record_key(alias: str) -> bytes:
-
     if not alias:
         raise ValueError("alias must be non-empty")
     normalized = alias.strip().lower()
     if not normalized:
         raise ValueError("alias must be non-empty after normalization")
     return hashlib.sha256(b"alias:" + normalized.encode("utf-8")).digest()
-
-
 
 
 @dataclass(frozen=True)
@@ -91,10 +81,6 @@ class Identity:
     def verify_with_key(
         public_key: bytes, signature: bytes, data: bytes
     ) -> bool:
-        """Проверка подписи произвольным Ed25519-ключом (этап 3).
-
-        Нужна для валидации DHT-записей, подписанных другими узлами.
-        """
         if len(public_key) != _RAW_PUBLIC_KEY_BYTES:
             return False
         try:
@@ -108,6 +94,18 @@ class Identity:
     def _public_key_obj(self) -> Ed25519PublicKey:
         return Ed25519PublicKey.from_public_bytes(self.public_key)
 
+    # НОВЫЙ МЕТОД ДЛЯ ЭТАПА 4
+    def get_or_create_tls_cert(self, state_dir: Path) -> tuple[Path, Path, Path]:
+        from .ca import create_ca, issue_cert
+
+        ca_dir = state_dir.parent / "ca"
+        ca_cert, ca_key = create_ca(ca_dir)
+        cert, key = issue_cert(
+            ca_cert, ca_key, self._private_key,
+            common_name=self.node_id_hex,
+            out_dir=state_dir,
+        )
+        return cert, key, ca_cert
     @staticmethod
     def load_or_create(state_dir: Path) -> "Identity":
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -188,7 +186,7 @@ class Identity:
         try:
             os.chmod(tmp_priv, 0o600)
         except OSError:
-            pass  # Windows — best-effort
+            pass
         os.replace(tmp_priv, priv_path)
 
         tmp_pub = pub_path.with_suffix(".tmp")
