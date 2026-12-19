@@ -3,8 +3,10 @@ from __future__ import annotations
 import os
 import unittest
 
-
-from p2pnode.protocol.constants import ALLOWED_TYPES, PROTOCOL_VERSION
+from p2pnode.protocol.constants import (
+    ALLOWED_TYPES,
+    PROTOCOL_VERSION,
+)
 from p2pnode.transport.framing import (
     HEADER_SIZE,
     Frame,
@@ -41,7 +43,9 @@ class FramingTests(unittest.TestCase):
         self.assertEqual(decoded.payload, frame.payload)
 
     def test_t12_partial_header(self) -> None:
-        frame = Frame(PROTOCOL_VERSION, 0x01, 0, os.urandom(16), b"x")
+        frame = Frame(
+            PROTOCOL_VERSION, 0x01, 0, os.urandom(16), b"x"
+        )
         data = frame.encode()
         decoder = make_decoder()
         decoder.feed(data[: HEADER_SIZE - 1])
@@ -49,7 +53,9 @@ class FramingTests(unittest.TestCase):
             decoder.next_frame()
 
     def test_t13_partial_payload(self) -> None:
-        frame = Frame(PROTOCOL_VERSION, 0x01, 0, os.urandom(16), b"abcdef")
+        frame = Frame(
+            PROTOCOL_VERSION, 0x01, 0, os.urandom(16), b"abcdef"
+        )
         data = frame.encode()
         decoder = make_decoder()
         decoder.feed(data[: HEADER_SIZE + 3])
@@ -74,7 +80,10 @@ class FramingTests(unittest.TestCase):
         random.seed(42)
         rid = os.urandom(16)
         frames = [
-            Frame(PROTOCOL_VERSION, 0x01, 0, rid, bytes([i]) * (i % 50))
+            Frame(
+                PROTOCOL_VERSION, 0x01, 0, rid,
+                bytes([i]) * (i % 50),
+            )
             for i in range(100)
         ]
         stream = b"".join(f.encode() for f in frames)
@@ -95,10 +104,16 @@ class FramingTests(unittest.TestCase):
             self.assertEqual(original.payload, decoded.payload)
 
     def test_t16_payload_length_exceeds_max(self) -> None:
-        # Собираем заголовок с завышенной длиной вручную.
         import struct
 
-        header = struct.pack(">BBH16sI", PROTOCOL_VERSION, 0x01, 0, os.urandom(16), 65537)
+        header = struct.pack(
+            ">BBH16sI",
+            PROTOCOL_VERSION,
+            0x01,
+            0,
+            os.urandom(16),
+            65537,
+        )
         decoder = make_decoder(max_payload=65536)
         decoder.feed(header)
         with self.assertRaises(ProtocolError) as ctx:
@@ -109,17 +124,30 @@ class FramingTests(unittest.TestCase):
         import struct
 
         header = struct.pack(
-            ">BBH16sI", PROTOCOL_VERSION, 0x01, 1, os.urandom(16), 0
+            ">BBH16sI",
+            PROTOCOL_VERSION,
+            0x01,
+            1,
+            os.urandom(16),
+            0,
         )
         decoder = make_decoder()
         decoder.feed(header)
         with self.assertRaises(ProtocolError) as ctx:
             decoder.next_frame()
         self.assertEqual(ctx.exception.code, "BAD_FLAGS")
+
     def test_t18_unknown_type(self) -> None:
         import struct
 
-        header = struct.pack(">BBH16sI", PROTOCOL_VERSION, 0x55, 0, os.urandom(16), 0)
+        header = struct.pack(
+            ">BBH16sI",
+            PROTOCOL_VERSION,
+            0x55,
+            0,
+            os.urandom(16),
+            0,
+        )
         decoder = make_decoder()
         decoder.feed(header)
         with self.assertRaises(ProtocolError) as ctx:
@@ -127,13 +155,27 @@ class FramingTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "BAD_TYPE")
 
     def test_t19_truncated_stream_no_partial_frame(self) -> None:
-        frame = Frame(PROTOCOL_VERSION, 0x01, 0, os.urandom(16), b"payload")
+        frame = Frame(
+            PROTOCOL_VERSION, 0x01, 0, os.urandom(16), b"payload"
+        )
         decoder = make_decoder()
         decoder.feed(frame.encode()[: HEADER_SIZE + 2])
         with self.assertRaises(NeedMoreData):
             decoder.next_frame()
-        # Буфер не содержит частично собранного сообщения.
         self.assertTrue(decoder.has_buffered_data())
+
+    # FIX B23: BAD_VERSION
+    def test_bad_version(self) -> None:
+        import struct
+
+        header = struct.pack(
+            ">BBH16sI", 99, 0x01, 0, os.urandom(16), 0
+        )
+        decoder = make_decoder()
+        decoder.feed(header)
+        with self.assertRaises(ProtocolError) as ctx:
+            decoder.next_frame()
+        self.assertEqual(ctx.exception.code, "BAD_VERSION")
 
 
 if __name__ == "__main__":

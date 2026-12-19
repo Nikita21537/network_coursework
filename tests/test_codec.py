@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+
 import tempfile
 import unittest
 from pathlib import Path
 
 from p2pnode.identity import Identity
-from p2pnode.protocol.codec import PayloadError, decode_payload, encode_payload
+from p2pnode.protocol.codec import (
+    PayloadError,
+    decode_payload,
+    encode_payload,
+)
 from p2pnode.protocol.constants import (
     MSG_ERROR,
     MSG_FIND_NODE_REQUEST,
@@ -35,7 +40,7 @@ def make_contact(host: str = "127.0.0.1", port: int = 9101) -> Contact:
         )
 
 
-def c(byte: int = 0) -> Contact:  # сохраняем сигнатуру для обратной совместимости тестов
+def c(byte: int = 0) -> Contact:
     return make_contact()
 
 
@@ -47,14 +52,18 @@ class CodecTests(unittest.TestCase):
 
     def test_pong_roundtrip(self) -> None:
         msg = Pong(
-            responder=c(), ping_timestamp_ms=1, responder_timestamp_ms=2
+            responder=c(),
+            ping_timestamp_ms=1,
+            responder_timestamp_ms=2,
         )
         decoded = decode_payload(MSG_PONG, encode_payload(msg))
         self.assertEqual(decoded, msg)
 
     def test_find_node_request_roundtrip(self) -> None:
         msg = FindNodeRequest(sender=c(), target_node_id=b"\xAA" * 32)
-        decoded = decode_payload(MSG_FIND_NODE_REQUEST, encode_payload(msg))
+        decoded = decode_payload(
+            MSG_FIND_NODE_REQUEST, encode_payload(msg)
+        )
         self.assertEqual(decoded, msg)
 
     def test_find_node_response_roundtrip(self) -> None:
@@ -63,7 +72,9 @@ class CodecTests(unittest.TestCase):
             target_node_id=b"\xBB" * 32,
             contacts=(c(), c()),
         )
-        decoded = decode_payload(MSG_FIND_NODE_RESPONSE, encode_payload(msg))
+        decoded = decode_payload(
+            MSG_FIND_NODE_RESPONSE, encode_payload(msg)
+        )
         self.assertEqual(decoded, msg)
 
     def test_error_roundtrip(self) -> None:
@@ -77,10 +88,12 @@ class CodecTests(unittest.TestCase):
 
     def test_wrong_type_rejected(self) -> None:
         with self.assertRaises(PayloadError):
-            decode_payload(MSG_PING, b'{"sender": "x", "timestamp_ms": 1}')
+            decode_payload(
+                MSG_PING,
+                b'{"sender": "x", "timestamp_ms": 1}',
+            )
 
     def test_bad_hex_rejected(self) -> None:
-        # sender с плохим hex в identity_public_key
         payload = (
             b'{"sender":{"node_id":"' + b"00" * 32
             + b'","identity_algorithm":"ed25519",'
@@ -106,6 +119,18 @@ class CodecTests(unittest.TestCase):
         ).encode()
         with self.assertRaises(PayloadError):
             decode_payload(MSG_PING, payload)
+
+    # FIX B22: MAX_ARRAY_LEN для contacts
+    def test_too_many_contacts_rejected(self) -> None:
+        contacts = tuple(c() for _ in range(257))
+        msg = FindNodeResponse(
+            responder=c(),
+            target_node_id=b"\x00" * 32,
+            contacts=contacts,
+        )
+        raw = encode_payload(msg)
+        with self.assertRaises(PayloadError):
+            decode_payload(MSG_FIND_NODE_RESPONSE, raw)
 
 
 if __name__ == "__main__":

@@ -30,12 +30,13 @@ def _make_config(port: int, state_dir: Path, k: int = 3) -> Config:
         node_id_bits=256,
         k_bucket_size=k,
         alpha=3,
-        connect_timeout_ms=2000,
-        read_timeout_ms=3000,
-        ping_timeout_ms=3000,
+        connect_timeout_ms=1000,
+        read_timeout_ms=2000,
+        ping_timeout_ms=1000,
         max_frame_payload=65536,
         protocol_version=PROTOCOL_VERSION,
-        log_level="WARNING",
+        log_level="INFO",
+        tls_enabled=False,  # <-- Этап 1-3: без TLS
     )
 
 
