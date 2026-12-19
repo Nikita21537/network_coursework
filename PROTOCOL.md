@@ -1,189 +1,56 @@
-# Спецификация протокола (этап 1)
+# Спецификация протокола
 
-## 1. Версия протокола
+Версия протокола: **1**. Формат кадра и типы сообщений не менялись
+на этапах 1–6; расширялся только payload и семантика сообщений.
 
-`PROTOCOL_VERSION = 1`
+## 1. Кадр
 
-## 2. Кадр
+Big-endian, фиксированный заголовок **24 байта**.
 
-Big-endian, фиксированный заголовок 24 байта.
+| Смещение | Поле             |     Размер | Тип    |
+|---------:|------------------|-----------:|--------|
+|        0 | `version`        |          1 | uint8  |
+|        1 | `type`           |          1 | uint8  |
+|        2 | `flags`          |          2 | uint16 |
+|        4 | `request_id`     |         16 | bytes  |
+|       20 | `payload_length` |          4 | uint32 |
+|       24 | `payload`        | переменный | bytes  |
 
-| Смещение | Поле | Размер | Тип |
-|---:|---|---:|---|
-| 0 | `version` | 1 | uint8 |
-| 1 | `type` | 1 | uint8 |
-| 2 | `flags` | 2 | uint16 |
-| 4 | `request_id` | 16 | bytes |
-| 20 | `payload_length` | 4 | uint32 |
-| 24 | `payload` | переменный | bytes |
+`flags = 0` на всех этапах. `payload_length > MAX_FRAME_PAYLOAD` (65536)
+отклоняется **до** выделения буфера (`BAD_LENGTH`).
 
-`flags = 0` на этапах 1–2.
+## 2. Типы сообщений
 
-## 3. Типы сообщений
+|    Код | Имя                   | Направление        |
+|-------:|-----------------------|--------------------|
+| `0x01` | `PING`                | запрос             |
+| `0x02` | `PONG`                | ответ              |
+| `0x03` | `FIND_NODE_REQUEST`   | запрос             |
+| `0x04` | `FIND_NODE_RESPONSE`  | ответ              |
+| `0x05` | `STORE_REQUEST`       | запрос             |
+| `0x06` | `STORE_RESPONSE`      | ответ              |
+| `0x07` | `FIND_VALUE_REQUEST`  | запрос             |
+| `0x08` | `FIND_VALUE_RESPONSE` | ответ              |
+| `0x10` | `TUNNEL_BUILD`        | запрос             |
+| `0x11` | `TUNNEL_BUILD_OK`     | ответ              |
+| `0x12` | `TUNNEL_BUILD_FAIL`   | ответ              |
+| `0x13` | `TUNNEL_DATA`         | запрос             |
+| `0x14` | `TUNNEL_ACK`          | ответ              |
+| `0x15` | `TUNNEL_CLOSE`        | запрос/уведомление |
+| `0x20` | `APP_MESSAGE`         | запрос             |
+| `0x21` | `APP_ACK`             | ответ              |
+| `0x7F` | `ERROR`               | ответ/уведомление  |
 
-| Код | Имя | Направление |
-|---:|---|---|
-| `0x01` | `PING` | запрос |
-| `0x02` | `PONG` | ответ |
-| `0x03` | `FIND_NODE_REQUEST` | запрос |
-| `0x04` | `FIND_NODE_RESPONSE` | ответ |
-| `0x7F` | `ERROR` | ответ/уведомление |
+## 3. Сериализация
 
-Коды `0x05–0x3F` зарезервированы.
+**JSON** (UTF-8), `separators=(",", ":")`, `sort_keys=True` для
+детерминированности. Ограничения: `MAX_STRING_LEN=4096`,
+`MAX_ARRAY_LEN=256`. Небезопасная десериализация исключена.
 
-## 4. Сериализация
+## 4. Схемы payload
 
-Выбран **JSON** (UTF-8) как детерминированный, безопасный и человекочитаемый
-формат. Обоснование:
+### 4.1. Contact
 
-- однозначное кодирование всех полей;
-- проверка типов и обязательности полей на уровне кода;
-- ограничение размеров строк, массивов и вложенности;
-- небезопасная десериализация объектов исключена;
-- единый формат для всех узлов версии 1.
-
-Альтернативы (MessagePack, CBOR) отклонены на этапе 1 как избыточные.
-
-## 5. Схемы payload
-
-### 5.1. Contact
-
-```json
-{
-  "node_id": "hex(32 bytes)",
-  "host": "127.0.0.1",
-  "port": 9101
-}
-```
-
-### 5.2. PING
-
-```json
-{
-  "sender": {"node_id": "...", "host": "...", "port": 9101},
-  "timestamp_ms": 1700000000000
-}
-```
-
-### 5.3. PONG
-
-```json
-{
-  "responder": {"node_id": "...", "host": "...", "port": 9102},
-  "ping_timestamp_ms": 1700000000000,
-  "responder_timestamp_ms": 1700000000012
-}
-```
-
-### 5.4. FIND_NODE_REQUEST
-
-```json
-{
-  "sender": {"node_id": "...", "host": "...", "port": 9101},
-  "target_node_id": "hex(32 bytes)"
-}
-```
-
-### 5.5. FIND_NODE_RESPONSE
-
-```json
-{
-  "responder": {"node_id": "...", "host": "...", "port": 9102},
-  "target_node_id": "hex(32 bytes)",
-  "contacts": [{"node_id": "...", "host": "...", "port": 9103}]
-}
-```
-
-На этапе 1 `contacts` — пустой список (k-bucket появится на этапе 2).
-Контакты сортируются по возрастанию XOR-расстояния до `target_node_id`.
-Не более `K_BUCKET_SIZE` записей.
-
-### 5.6. ERROR
-
-```json
-{
-  "code": "BAD_VERSION",
-  "message": "unsupported protocol version"
-}
-```
-
-Коды ошибок: `BAD_VERSION`, `BAD_LENGTH`, `BAD_PAYLOAD`, `BAD_TYPE`, `INTERNAL`.
-
-## 6. Корреляция RPC
-
-- `request_id` генерируется `secrets.token_bytes(16)`.
-- Ответ обязан содержать тот же `request_id`.
-- Ответ с другим `request_id` не принимается как ответ на ожидающий запрос.
-
-## 7. Тайм-ауты и лимиты
-
-| Параметр | Значение |
-|---|---:|
-| `MAX_FRAME_PAYLOAD` | 65536 |
-| `CONNECT_TIMEOUT_MS` | 3000 |
-| `READ_TIMEOUT_MS` | 5000 |
-| `PING_TIMEOUT_MS` | 5000 |
-
-
-# Спецификация протокола — этап 2
-
-Дополнение к `PROTOCOL.md` (этап 1). Описывает изменения и новые механизмы,
-появившиеся на этапе 2: идентичность, `Contact` с публичным ключом,
-k-bucket, `FIND_NODE`, итеративный lookup, bootstrap.
-
-Версия протокола остаётся **1**: формат кадра и типы сообщений не менялись,
-изменился только payload `Contact` (добавлены поля) и семантика `FIND_NODE`.
-
-## 1. Идентичность узла
-
-### 1.1. Алгоритм и хранение
-
-- **Алгоритм:** Ed25519.
-- **Приватный ключ:** `NODE_STATE_DIR/identity.priv` (PEM, PKCS#8, `0600` на POSIX).
-- **Публичный ключ:** `NODE_STATE_DIR/identity.pub` (32 сырых байта).
-- Закрытый ключ **никогда** не передаётся по сети, не пишется в лог,
-  не попадает в репозиторий или образ.
-- При загрузке `identity.pub` сверяется с `identity.priv`. Несовпадение —
-  `ValueError`; узел не запускается.
-
-### 1.2. Вычисление NodeID
-canonical_encode(pubkey) = b"ed25519:" + pubkey # 9 + 32 = 41 байт
-NodeID = SHA-256(canonical_encode(pubkey)) # 32 байта
-
-text
-
-Каноническая форма зафиксирована префиксом `ed25519:` — это единственный
-формат на этапах 2+. Изменение формата изменит все `NodeID` и потребует
-новой версии протокола.
-
-### 1.3. Проверка контакта
-
-При создании `Contact` (`Contact.__post_init__`) узел обязан проверить:
-
-- `len(node_id) == 32`;
-- `identity_algorithm == "ed25519"`;
-- `len(identity_public_key) == 32`;
-- `SHA-256(canonical_encode(identity_public_key)) == node_id`;
-- `0 < port < 65536`;
-- `host` не пуст.
-
-Несовпадение ключа и `node_id` — `ValueError` при создании и
-`PayloadError` при декодировании кадра. Такой контакт отклоняется,
-соединение может быть закрыто с `ERROR` (`BAD_PAYLOAD`).
-
-## 2. Contact
-
-### 2.1. Логическая структура
-
-
-Contact {
-    node_id:                bytes[32],
-    identity_algorithm:     "ed25519",
-    identity_public_key:    bytes[32],
-    host:                   str,
-    port:                   uint16,
-}
-# 2.2. Сетевой payload
 
 {
   "node_id": "hex(32 bytes)",
@@ -192,269 +59,261 @@ Contact {
   "host": "127.0.0.1",
   "port": 9101
 }
- # 2.3. Локальные метаданные
-last_seen_ms, last_verified_ms — локальные для узла. В сеть не
-передаются и не принимаются от удалённой стороны как достоверные.
-Узел сам устанавливает их при получении валидного контакта.
 
-# 2.4. Отклонение подмены
-Если SHA-256(canonical_encode(pk)) != node_id:
+Contact.__post_init__ проверяет длины, алгоритм, порт, host и
+SHA-256("ed25519:" + pubkey) == node_id. Несовпадение — ValueError
+при создании, PayloadError при декодировании.
 
-в codec.decode_payload → PayloadError;
+# 4.2. PING / PONG
 
-Dispatcher возвращает ERROR (BAD_PAYLOAD);
+{
+  "sender": { ... Contact ... },
+  "timestamp_ms": 1700000000000,
+  "session_id": "hex(16 bytes)",
+  "message_id": "hex(16 bytes)"
+}
 
-соединение закрывается.
+{
+  "responder": { ... Contact ... },
+  "ping_timestamp_ms": 1700000000000,
+  "responder_timestamp_ms": 1700000000012
+}
 
-Тест: T2.4 (tests/test_contact.py).
+session_id и message_id используются для replay-защиты
+(Connection._is_replay, Node._check_finished_session_replay).
 
-## 3. k-bucket
-# 3.1. Структура
-На этапе 2 используется вариант 256 фиксированных bucket
-по индексу старшего установленного бита
-local_node_id XOR node_id.
-
-Bucket i покрывает диапазон [2^i, 2^(i+1) - 1],
-для i = 255 — [2^255, 2^256 - 1].
-
-Ёмкость каждого bucket — K_BUCKET_SIZE
-(3 для упрощённого уровня, 4 для продвинутого).
-
-# 3.2. LRU-порядок
-Внутри bucket контакты упорядочены по времени последнего подтверждения:
-
-[0] — самый старый (LRU);
-
-[-1] — самый свежий.
-
-# 3.3. Алгоритм add_or_update(contact, ping_lru)
-Если contact.node_id == local_node_id → отказ (rejected_self).
-
-Если contact.node_id уже есть в bucket:
-
-если identity_public_key отличается → отказ (защита в глубину;
-Contact обычно уже отсекает такой случай);
-
-иначе обновить адресные данные и переместить в конец.
-
-Если bucket не заполнен → добавить в конец.
-
-Если bucket заполнен:
-
-alive = ping_lru(lru);
-
-alive == True → LRU перемещается в конец, новый контакт не добавляется
-(moved_lru_to_tail = True);
-
-alive == False → LRU удаляется, новый добавляется в конец
-(evicted_dead_lru = True).
-
-ping_lru(contact) -> bool — callback. На сервере используется
-Node._ping_lru, который делает низкоуровневый PING без рекурсии
-(_send_ping_only).
-
-## 4. PING / PONG с обслуживанием bucket
-# 4.1. На приёме PING
-Получив валидный PING:
-
-PingHandler вызывает routing.add_or_update(sender, ping_lru=node._ping_lru).
-
-Отвечает PONG с тем же request_id, своим Contact и ping_timestamp_ms.
-
-# 4.2. На приёме PONG (инициатор)
-После успешного PONG (Node.ping):
-
-routing.add_or_update(response.responder, ping_lru=node._ping_lru).
-
-Возвращает Pong вызывающему.
-
-# 4.3. Низкоуровневый PING для LRU-проверки
-_send_ping_only(contact) -> bool:
-
-отправляет PING;
-
-при PONG возвращает True;
-
-при RpcError возвращает False.
-
-Не обновляет routing — чтобы не было рекурсии, когда add_or_update
-вызывает ping_lru.
-
-## 5. FIND_NODE
-# 5.1. Запрос
+# 4.3. FIND_NODE
 
 {
   "sender": { ... Contact ... },
   "target_node_id": "hex(32 bytes)"
 }
-# 5.2. Обработка на сервере
-Проверить контакт sender, вызвать routing.add_or_update(sender, ping_lru).
-
-Вернуть до K_BUCKET_SIZE ближайших к target_node_id из routing.
-
-Отсортировать по возрастанию XOR-расстояния.
-
-Без дубликатов, без собственного NodeID.
-
-# 5.3. Ответ
 
 {
   "responder": { ... Contact ... },
   "target_node_id": "hex(32 bytes)",
   "contacts": [ { ... Contact ... } ]
 }
-contacts содержит ≤ K_BUCKET_SIZE записей.
 
-Все контакты валидируются при декодировании (Contact.__post_init__).
+contacts — ≤ K_BUCKET_SIZE, отсортированы по XOR, без дубликатов,
+без собственного NodeID.
 
-5.4. Валидация на инициаторе
-Node.find_node(contact, target_node_id):
+# 4.4. STORE / FIND_VALUE
 
-проверяет isinstance(response, FindNodeResponse);
-
-проверяет response.target_node_id == target_node_id, иначе RpcError;
-
-добавляет response.responder в routing;
-
-дедуплицирует по NodeID, отбрасывает self.node_id;
-
-остальные контакты добавляет в routing через add_or_update.
-
-Тест: T2.11.
-
-6. Итеративный lookup
-6.1. Параметры
-ALPHA = 3 — параллелизм одной итерации.
-
-K = K_BUCKET_SIZE — сколько ближайших возвращать.
-
-6.2. Алгоритм
-Старт. shortlist = до K ближайших к target из routing.
-asked = пустое множество. timeouts = пустой список.
-
-Итерация.
-
-Отсортировать shortlist по XOR до target.
-
-Взять до ALPHA неопрошенных ближайших.
-
-Параллельно отправить FIND_NODE_REQUEST (ThreadPoolExecutor).
-
-Для каждого ответа:
-
-asked.add(node_id);
-
-rpc_count += 1;
-
-при ошибке — timeouts.append(node_id), пропустить;
-
-иначе — добавить responder и все контакты из ответа в shortlist
-(дубликаты по node_id игнорируются; self.node_id пропускается).
-
-Условие остановки (зафиксировано):
-
-все K ближайших из shortlist уже в asked; или
-нет неопрошенных кандидатов в shortlist.
-Финал. closest_contacts = shortlist[:K], отсортированные по XOR.
-success = (target_node_id in closest_contacts).
-
-6.3. LookupResult
-
-LookupResult {
-    lookup_id:          str,             # 8 hex-символов
-    target_node_id:     bytes[32],
-    closest_contacts:   tuple[Contact, ...],
-    success:            bool,
-    rpc_count:          int,
-    iterations:         int,
-    timeouts:           tuple[bytes, ...],  # node_id
-    duration_ms:        int,
+{
+  "sender": { ... Contact ... },
+  "key": "hex(32 bytes)",
+  "record": { ... NodeRecord.to_dict() ... }
 }
-6.4. Запреты (по ТЗ, раздел 21.3)
-Последовательный опрос всех узлов при ALPHA = 3.
 
-Прямой запрос к целевому адресу, полученному от оркестратора.
-
-Скрытая загрузка полного списка узлов.
-
-Признание lookup успешным только потому, что все узлы заранее известны
-инициатору.
-
-Тест: T2.13 (многопереходный lookup).
-
-7. Bootstrap
-7.1. Общее
-BOOTSTRAP_PEERS — список host:port через запятую.
-
-Первый seed-узел запускается с пустым BOOTSTRAP_PEERS.
-
-Все остальные узлы указывают хотя бы один peer.
-
-7.2. Порядок присоединения (Node.join)
-Для каждого host:port в BOOTSTRAP_PEERS:
-
-ping_raw(host, port) — низкоуровневый PING без Contact получателя;
-
-при успехе: routing.add_or_update(pong.responder), выход из цикла.
-
-Если ни один peer не ответил → BootstrapResult(success=False, ...).
-Узел продолжает работать (роль seed допустима).
-
-Если ответил:
-
-self-lookup: lookup_node(node, self_node_id);
-
-BootstrapResult(success=True, bootstrap_contact, self_lookup_result, attempts).
-
-7.3. BootstrapResult
-text
-BootstrapResult {
-    success:             bool,
-    bootstrap_contact:   Contact | None,
-    self_lookup_result:  LookupResult | None,
-    attempts:            int,
+{
+  "responder": { ... Contact ... },
+  "key": "hex(32 bytes)",
+  "stored": true,
+  "reason": ""
 }
-7.4. Схемы bootstrap
-star — все новые узлы через один seed.
 
-ring — каждый новый узел через предшественника.
+{
+  "sender": { ... Contact ... },
+  "key": "hex(32 bytes)"
+}
 
-На этапе 2 обе схемы работают; для продвинутого уровня добавляются tree
-и multi-seed — это этап 3+.
+{
+  "responder": { ... Contact ... },
+  "key": "hex(32 bytes)",
+  "record": { ... } | null,
+  "contacts": [ { ... Contact ... } ]
+}
 
-7.5. Требование независимости от bootstrap (T2.14)
-После успешного join узел не требует доступности bootstrap
-для последующих lookup. Bootstrap-контакт становится обычным контактом
-в routing и может быть вытеснен по LRU.
+key для адресной записи: SHA-256("node:" + node_id).
+NodeRecord содержит node_id, identity_public_key, addresses[],
+sequence_number, issued_at, expires_at, signature (64 байта Ed25519).
+canonical_body() — детерминированный JSON без signature.
 
-8. Новые коды ошибок
-По сравнению с этапом 1 добавлены:
+# 4.5. Tunnel
 
-Код	Причина
-TRUNCATED_FRAME	EOF внутри кадра (исправление этапа 1)
-BAD_FLAGS	flags != 0 (исправление этапа 1)
-TRUNCATED_FRAME и BAD_FLAGS фиксируются в ERROR и в логе на уровне
-ERROR (protocol violation).
+{
+  "sender": { ... Contact ... },
+  "tunnel_id": "hex(16 bytes)",
+  "route": [ { ... Contact ... } ],
+  "max_hops": 4,
+  "ttl_ms": 120000,
+  "originator": { ... Contact ... } | null
+}
 
-9. Валидация Contact при приёме
-Проверка полей — Contact.__post_init__.
+{
+  "responder": { ... Contact ... },
+  "tunnel_id": "hex(16 bytes)",
+  "hop_index": 0,
+  "accepted": true
+}
 
-При декодировании в codec._decode_contact:
+{
+  "responder": { ... Contact ... },
+  "tunnel_id": "hex(16 bytes)",
+  "hop_index": 0,
+  "reason": "hop limit exceeded"
+}
 
-hex → bytes;
+{
+  "sender": { ... Contact ... },
+  "tunnel_id": "hex(16 bytes)",
+  "hop_index": 0,
+  "payload": "hex(...)",
+  "seq": 1,
+  "e2e_session_id": "hex(16 bytes)",
+  "reverse": false
+}
 
-длина 32;
+{
+  "responder": { ... Contact ... },
+  "tunnel_id": "hex(16 bytes)",
+  "seq": 1,
+  "delivered": true
+}
 
-Contact(...) может бросить ValueError → оборачивается в PayloadError;
+{
+  "sender": { ... Contact ... },
+  "tunnel_id": "hex(16 bytes)",
+  "reason": ""
+}
 
-Dispatcher возвращает ERROR с кодом BAD_PAYLOAD.
+# 4.6. App
 
-Принимающий узел не доверяет last_seen_ms/last_verified_ms
-от удалённой стороны (в сеть они не передаются).
 
-10. Тайм-ауты и лимиты
+{
+  "sender": { ... Contact ... },
+  "receiver": { ... Contact ... },
+  "message_id": "hex(16 bytes)",
+  "timestamp_ms": 1700000000000,
+  "payload": "hex(...)"
+}
+
+{
+  "responder": { ... Contact ... },
+  "message_id": "hex(16 bytes)",
+  "delivered": true
+}
+
+# 4.7. ERROR
+
+json
+{
+  "code": "BAD_PAYLOAD",
+  "message": "node_id does not match ..."
+}
+
+Коды: BAD_VERSION, BAD_LENGTH, BAD_PAYLOAD, BAD_TYPE, BAD_FLAGS,
+TRUNCATED_FRAME, TIMEOUT, INTERNAL, CLOSED, TUNNEL_UNKNOWN,
+TUNNEL_FAILED, TUNNEL_CLOSED, TUNNEL_HOP_LIMIT, TUNNEL_LOOP,
+APP_DUPLICATE, APP_E2E_FAILED, APP_NOT_FOUND.
+
+## 5. Корреляция RPC
+request_id — secrets.token_bytes(16).
+
+Ответ обязан содержать тот же request_id; иначе игнорируется.
+
+ERROR приходит с тем же request_id, что и запрос.
+
+## 6. Идентичность
+
+canonical_encode(pk) = b"ed25519:" + pk
+NodeID               = SHA-256(canonical_encode(pk))
+Приватный ключ — NODE_STATE_DIR/identity.priv (PEM PKCS#8, 0600).
+Публичный — identity.pub (32 сырых байта). При загрузке pub сверяется
+с priv; рассинхронизация — ValueError, узел не стартует.
+
+## 7. k-bucket и RoutingTable
+256 фиксированных bucket по индексу старшего установленного бита
+local_node_id XOR node_id. Bucket i покрывает [2^i, 2^(i+1)-1],
+для i=255 — [2^255, 2^256-1]. Ёмкость — K_BUCKET_SIZE.
+
+LRU-порядок: [0] — самый старый, [-1] — самый свежий.
+При полном bucket — ping_lru(lru):
+
+жив → LRU в конец, новый отброшен (moved_lru_to_tail);
+
+мёртв → LRU удалён, новый в конец (evicted_dead_lru).
+
+ping_lru — callback Node._ping_lru (низкоуровневый PING без рекурсии).
+
+## 8. Итеративный lookup
+ALPHA = 3, K = K_BUCKET_SIZE. Старт: shortlist = до K ближайших
+из routing. Итерация: отсортировать по XOR, взять до ALPHA неопрошенных,
+параллельно FIND_NODE_REQUEST через ThreadPoolExecutor. Ошибка →
+timeouts, иначе — responder и contacts в shortlist (дедуп по
+node_id, self пропускается).
+
+Остановка: все K ближайших в asked, или нет неопрошенных.
+Финал: closest_contacts = shortlist[:K], success = target in closest.
+
+LookupResult: lookup_id, target_node_id, closest_contacts,
+success, rpc_count, iterations, timeouts, duration_ms,
+asked_per_iteration.
+
+## 9. Bootstrap
+BOOTSTRAP_PEERS — host:port,host:port,.... Node.join:
+ping_raw(host, port) до первого успеха; routing.add_or_update;
+self-lookup lookup_node(node, self_node_id).
+BootstrapResult: success, bootstrap_contact, self_lookup_result,
+attempts. Схемы: star, ring.
+
+## 10. DHT-записи
+NodeRecord — подписанная Ed25519 адресная запись. validate_record
+проверяет NodeID ↔ pubkey, подпись, TTL (120–300 с), формат адресов
+(MAX_ADDRESSES=8, MAX_ADDRESS_LEN=255, MAX_TTL_MS=600000,
+SKEW_MS=60000), длину подписи (64). choose_newer отвергает откат
+sequence_number. STORE успешен при acked >= max(2, R-1).
+FIND_VALUE — итеративный с ранним выходом и кэшированием.
+
+## 11. Защита канала
+# 11.1. TLS 1.3 mTLS
+transport/secure.py: PROTOCOL_TLS_SERVER/PROTOCOL_TLS_CLIENT,
+minimum_version = maximum_version = TLSv1_3, OP_NO_TICKET,
+CERT_REQUIRED, check_hostname=False + проверка CN == node_id.hex()
+в Node.send_request/ping_raw. Сертификаты — Ed25519, CA — Ed25519
+(identity/ca.py).
+
+# 11.2. E2E TLS поверх туннеля
+tunnel/e2e.py: E2ESession через ssl.MemoryBIO, отдельная TLS 1.3
+сессия между отправителем и получателем поверх байтового туннеля.
+handshake, encrypt, decrypt, close. Ретрансляторы видят только
+ciphertext.
+
+# 11.3. Replay-защита
+Connection._is_replay: session_id + message_id в рамках соединения.
+Node._check_finished_session_replay: отклонение кадров из завершённых
+сессий (mark_session_finished/is_session_finished, LRU 1024).
+
+##  12. Туннели
+TunnelRoute(relays, receiver): без дубликатов и петель, hop_count = len(relays), full_chain = relays + (receiver,). MIN_RELAYS = 2.
+TunnelState: BUILDING, ACTIVE, DEGRADED, CLOSING, DEAD.
+Tunnel.next_seq, is_expired. TunnelManager.build_tunnel выбирает
+релеев из routing.find_closest, проверяет _send_ping_only,
+exclude_node_ids. send_via_tunnel — seq/ack, rebuild_on_fail.
+send_back — обратное направление для E2E. on_build/on_data/on_ack/
+on_close.
+
+## 13. Прикладной слой
+AppService.send_message: build tunnel → E2ESession.handshake →
+encrypt(AppMessage) → ожидание AppAck через decrypt.
+on_message: проверка receiver, дедуп по message_id (LRU 1024),
+история sent/received с персистентностью в app_history.json.
+on_e2e_data: серверная сторона E2E, handshake в отдельном потоке,
+_drain_e2e_queue.
+
+## 14. Тайм-ауты и лимиты
+~~
 Параметр	Значение
 MAX_FRAME_PAYLOAD	65536
+MAX_STRING_LEN	4096
+MAX_ARRAY_LEN	256
 CONNECT_TIMEOUT_MS	3000
 READ_TIMEOUT_MS	5000
 PING_TIMEOUT_MS	5000
+RECORD_TTL_MS	180000 (120000–300000)
+REPUBLISH_INTERVAL_S	60 (≤ TTL/2)
+STORE_REFRESH_S	30
+REPLICATION_FACTOR	3
+MIN_RELAYS	2
+~~
