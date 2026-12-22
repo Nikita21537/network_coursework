@@ -1,0 +1,280 @@
+services:
+  seed:
+    build: .
+    container_name: p2p-seed
+    environment:
+      NODE_STATE_DIR: /state/seed
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9000"
+      BOOTSTRAP_PEERS: ""
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - seed_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9000:9000"
+
+  node1:
+    build: .
+    container_name: p2p-node1
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node1
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9001"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node1_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9001:9001"
+
+  node2:
+    build: .
+    container_name: p2p-node2
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node2
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9002"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node2_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9002:9002"
+
+  node3:
+    build: .
+    container_name: p2p-node3
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node3
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9003"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node3_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9003:9003"
+
+  node4:
+    build: .
+    container_name: p2p-node4
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node4
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9004"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node4_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9004:9004"
+
+  node5:
+    build: .
+    container_name: p2p-node5
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node5
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9005"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node5_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9005:9005"
+
+  node6:
+    build: .
+    container_name: p2p-node6
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node6
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9006"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node6_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9006:9006"
+
+  node7:
+    build: .
+    container_name: p2p-node7
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node7
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9007"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node7_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9007:9007"
+
+  node8:
+    build: .
+    container_name: p2p-node8
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node8
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9008"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node8_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9008:9008"
+
+  node9:
+    build: .
+    container_name: p2p-node9
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node9
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9009"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node9_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9009:9009"
+
+  node10:
+    build: .
+    container_name: p2p-node10
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node10
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9010"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node10_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9010:9010"
+
+  node11:
+    build: .
+    container_name: p2p-node11
+    depends_on:
+      - seed
+    environment:
+      NODE_STATE_DIR: /state/node11
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "9011"
+      BOOTSTRAP_PEERS: "seed:9000"
+      K_BUCKET_SIZE: "3"
+      ALPHA: "3"
+      REPLICATION_FACTOR: "3"
+      TLS_ENABLED: "false"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - node11_state:/state
+    networks:
+      - p2p
+    ports:
+      - "9011:9011"
+
+volumes:
+  seed_state:
+  node1_state:
+  node2_state:
+  node3_state:
+  node4_state:
+  node5_state:
+  node6_state:
+  node7_state:
+  node8_state:
+  node9_state:
+  node10_state:
+  node11_state:
+
+networks:
+  p2p:
+    driver: bridge
