@@ -51,6 +51,7 @@ class ReceivedMessage:
     payload_len: int
     timestamp_ms: int
     received_at_ms: int
+    payload: bytes = b""
 
 
 class AppService:
@@ -141,6 +142,9 @@ class AppService:
                         received_at_ms=int(
                             item["received_at_ms"]
                         ),
+                        payload=bytes.fromhex(
+                            item.get("payload", "")
+                        ),
                     )
                 )
             except (KeyError, ValueError):
@@ -173,6 +177,7 @@ class AppService:
                     "payload_len": m.payload_len,
                     "timestamp_ms": m.timestamp_ms,
                     "received_at_ms": m.received_at_ms,
+                    "payload": m.payload.hex(),
                 }
                 for m in self._received
             ],
@@ -517,6 +522,7 @@ class AppService:
             payload_len=len(app_msg.payload),
             timestamp_ms=app_msg.timestamp_ms,
             received_at_ms=now,
+            payload=app_msg.payload,
         )
         with self._lock:
             self._received.append(rec)
